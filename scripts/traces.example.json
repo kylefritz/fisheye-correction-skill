@@ -1,0 +1,10 @@
+{
+  "frame": "frame.png",
+  "camera_mode": "studio-east-1920x1080-ldc-on-zoom1-rotation0",
+  "note": "SCHEMA EXAMPLE ONLY. Replace every point with measurements from your frame.",
+  "edges": [
+    {"name": "upper-wall", "role": "fit", "points": [[100,100],[500,80],[960,70],[1400,80],[1800,100]]},
+    {"name": "left-door", "role": "fit", "points": [[100,100],[80,300],[70,540],[80,800],[100,980]]},
+    {"name": "independent-lower-edge", "role": "held_out", "points": [[100,980],[500,1000],[960,1010],[1400,1000],[1800,980]]}
+  ]
+}

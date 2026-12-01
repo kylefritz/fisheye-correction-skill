@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+work/
+out/
+*.partial.mp4
+.DS_Store
