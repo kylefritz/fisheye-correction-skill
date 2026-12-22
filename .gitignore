@@ -4,3 +4,4 @@ work/
 out/
 *.partial.mp4
 .DS_Store
+.claude/

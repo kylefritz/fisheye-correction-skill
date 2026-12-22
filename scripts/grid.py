@@ -10,6 +10,7 @@ cropped and zoomed. Never modifies the input frame.
 import argparse
 from pathlib import Path
 import cv2
+import portable_io
 
 
 def main():
@@ -52,4 +53,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    portable_io.logged('grid', main)
