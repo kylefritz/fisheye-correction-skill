@@ -1,6 +1,6 @@
 ---
 name: fisheye-correction
-description: Use when footage or photos from a fixed camera show barrel or fisheye distortion (walls, door frames, horizons or shelves that bow outward toward the edges) and the user wants them straightened, when asked to "fix the fisheye", "remove lens distortion", "undistort", "straighten the lines", or "dewarp" a camera, GoPro, security/NVR, webcam or studio camera clip, or when calibrating a camera's lens from a frame of its own footage. Fits a measured two-coefficient radial correction from straight edges traced in one frame, then remaps the video with exact timing and untouched audio.
+description: Use when footage or photos from a fixed camera show barrel or fisheye distortion (walls, door frames, horizons or shelves that bow outward toward the edges) and the user wants them straightened, when asked to "fix the fisheye", "remove lens distortion", "undistort", "straighten the lines", or "dewarp" a camera, GoPro, security/NVR, webcam or studio camera clip, or when calibrating a camera's lens from a frame of its own footage. Fits a measured lens correction from straight edges traced in one frame, then remaps the video with exact timing and untouched audio.
 ---
 
 # Fisheye / lens distortion correction
@@ -92,6 +92,18 @@ traces:
   passing through a lens flare.
 - Points must sit inside the frame and each edge must span more than 20 px.
 
+**No good edges to fit, or a trace that won't settle?** `guess_lens.py` estimates the lens from the
+picture alone, with a neural network. Tell the user first: it downloads PyTorch and about 1.3 GB of
+weights the first time. One sharp frame is enough.
+
+```sh
+uv run "$SKILL_DIR/scripts/guess_lens.py" work/frame.png        # prints k = 0.6266
+PY "$SKILL_DIR/scripts/calibrate.py" --traces work/traces.json --output work/profile --k 0.6266
+```
+
+With `--k` nothing is fitted, so every traced edge is a check. You still need at least one, and two
+or three in different parts of the frame are better. The same review in step 5 applies.
+
 If the user can trace faster in an image editor (most show the cursor's pixel coordinate), offer
 that. Their traces will usually be more precise than yours.
 
@@ -108,7 +120,7 @@ PY "$SKILL_DIR/scripts/calibrate.py" --traces work/traces.json --output work/pro
 | `before-after.jpg` | Side by side at 1280×720. Do straight things look straight across the *whole* frame? |
 | `traced-frame.png` | Fit edges green, held-out yellow. Do the traces sit on the real edges? |
 | `corrected-frame.png` | Native size. Zoom into corners: stretch, black borders, cropped-off content |
-| `fit-evidence.json` | `coefficients` [a, b], per-edge `rms_before_px` → `rms_after_native_px`, `valid_sampling_fraction` |
+| `fit-evidence.json` | `coefficient` k, per-edge `rms_before_px` → `rms_after_native_px`, `valid_sampling_fraction` |
 | `maps.npz` | The remap grids `video.py` uses (checksummed in the evidence) |
 
 Judge it:
@@ -157,12 +169,12 @@ proves timing and audio, not that the geometry is right.
 
 ## The math (for explaining or debugging)
 
-`pu = c + (pd − c)·(1 + a·r² + b·r⁴)`, with `r = ‖pd − c‖ / R`, `c` the image center and `R`
-the half-diagonal. `calibrate.py` minimizes the mean squared distance of each transformed fit
-edge from its best-fit line (Nelder–Mead on a, b, with a monotonicity guard), then inverts the
-model per pixel with Newton's method to build float32 `map_x`/`map_y` grids for `cv2.remap`.
-These `a, b` are **not** OpenCV `distCoeffs` or FFmpeg `lenscorrection` k1/k2; don't paste them
-into either.
+`pu = c + (pd − c) / (1 − k·r²)`, with `r = ‖pd − c‖ / R`, `c` the image center and `R` the
+half-diagonal: the one-parameter division model. `calibrate.py` picks the k that minimizes the mean
+squared distance of each transformed fit edge from its best-fit line, then inverts the model
+exactly to build float32 `map_x`/`map_y` grids for `cv2.remap`. Positive k means barrel. One
+number is on purpose: a second one fits your tracing error (README, "Why one coefficient"). This
+`k` is **not** an OpenCV `distCoeffs` or FFmpeg `lenscorrection` value; don't paste it into either.
 
-Original kit docs, kept as shipped: `references/kit-README.md`, `references/kit-AGENT_HANDOFF.md`,
+Original kit docs, kept as shipped (they describe the older two-coefficient fit): `references/kit-README.md`, `references/kit-AGENT_HANDOFF.md`,
 `references/kit-VALIDATION.md`.

@@ -1,6 +1,7 @@
 """Synthetic end-to-end calibration, VFR/audio, and wrong-profile rejection test."""
 import json
 from fractions import Fraction
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,11 +9,12 @@ import tempfile
 import av
 import cv2
 import numpy as np
-from calibrate import maps, transform, residual
+from calibrate import fit, maps, transform, residual
 
 
-def call(*args, success=True):
-    result = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True)
+def call(*args, success=True, env=None):
+    result = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True,
+                            env={**os.environ, 'SKILL_EVENTS_DIR': os.devnull, **(env or {})})
     if (result.returncode == 0) != success:
         raise AssertionError(result.stdout + result.stderr)
 
@@ -24,13 +26,13 @@ def main():
         w, h = 320, 240
         center = np.array([(w-1)/2, (h-1)/2])
         radius = np.hypot(w/2, h/2)
-        ab = (.18, .025)
-        mx, my = maps(w, h, ab, 1)
+        k = .3
+        mx, my = maps(w, h, k, 1)
         edges = []
         for i, y in enumerate([25, 60, 190, 215]):
             xs = np.arange(25, 296, 27)
             points = np.column_stack([mx[y,xs], my[y,xs]])
-            assert residual(transform(points, center, radius, ab)) < 1e-3
+            assert residual(transform(points, center, radius, k)) < 1e-3
             edges.append({'name': f'synthetic-{i}', 'role': 'held_out' if i == 3 else 'fit', 'points': points.tolist()})
         frame = np.full((h,w,3), 45, np.uint8)
         for edge in edges:
@@ -39,8 +41,27 @@ def main():
         (work/'traces.json').write_text(json.dumps({'frame':'frame.png','camera_mode':'synthetic-320x240','edges':edges}))
         call(root/'calibrate.py', '--traces',work/'traces.json','--output',work/'profile')
         evidence = json.loads((work/'profile/fit-evidence.json').read_text())
-        assert max(abs(a-b) for a,b in zip(evidence['coefficients'],ab)) < .003
+        assert abs(evidence['coefficient'] - k) < .003
         assert evidence['edges'][-1]['rms_after_native_px'] < .01
+        given = work/'given'
+        call(root/'calibrate.py','--traces',work/'traces.json','--output',given,'--k',k)
+        checked = json.loads((given/'fit-evidence.json').read_text())
+        assert checked['coefficient'] == k and all(e['role']=='held_out' and e['rms_after_native_px']<.01 for e in checked['edges'])
+        # Tracing by eye is off by a pixel or two. The fit has to stay close to the lens anyway.
+        rng = np.random.default_rng(0)
+        for _ in range(20):
+            noisy = [np.array(e['points']) + rng.normal(0, 1, (len(e['points']), 2)) for e in edges[:3]]
+            assert abs(fit(noisy, center, radius) - k) < .12
+        # The optional event log: counts only, and nothing at all when its folder is missing.
+        events = work/'events'
+        events.mkdir()
+        call(root/'grid.py',work/'frame.png',work/'logged.png',env={'SKILL_EVENTS_DIR':str(events)})
+        call(root/'grid.py',work/'no-such-frame.png',work/'x.png',env={'SKILL_EVENTS_DIR':str(events)},success=False)
+        good, bad = [json.loads(line) for line in (events/'fisheye-correction.jsonl').read_text().splitlines()]
+        assert good['ok'] and good['op'] == 'grid' and not bad['ok'] and bad['error'] == 'ValueError'
+        assert 'frame' not in json.dumps([good, bad])
+        call(root/'grid.py',work/'frame.png',work/'unlogged.png',env={'SKILL_EVENTS_DIR':str(work/'nope')})
+        assert not (work/'nope').exists()
         source = work/'source.mp4'
         with av.open(str(source),'w') as target:
             video = target.add_stream('libx264',rate=30)
@@ -82,7 +103,7 @@ def main():
         with av.open(str(work/'silent-corrected.mp4')) as result:
             assert len(result.streams.audio) == 0
         print('PASS: silent input stays silent.')
-        print('PASS: recovered synthetic coefficients, held-out straightness, inverse maps, frame extraction, coordinate grid, six VFR frames with nonzero start, exact video timestamps, AAC packet/timing preservation, wrong-camera rejection.')
+        print('PASS: recovered the synthetic lens (also from noisy traces), held-out straightness, inverse maps, frame extraction, coordinate grid, six VFR frames with nonzero start, exact video timestamps, AAC packet/timing preservation, wrong-camera rejection.')
 
 
 if __name__=='__main__':main()

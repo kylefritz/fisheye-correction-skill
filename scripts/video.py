@@ -2,6 +2,7 @@
 import argparse
 from fractions import Fraction
 from pathlib import Path
+import sys
 import av
 import cv2
 import numpy as np
@@ -99,6 +100,7 @@ def render(args):
         'color_contract': 'user-confirmed BT709 limited SDR',
         'visual_motion_review': 'required separately; not proved by technical checks'})
     print(f'Created {args.output} ({len(after)} frames); timing and audio checked')
+    return {'frames': len(after)}
 
 
 def main():
@@ -118,7 +120,7 @@ def main():
                      help='Explicitly confirm source color interpretation; HDR unsupported')
     args = p.parse_args()
     if args.command == 'render':
-        render(args)
+        return render(args)
     else:
         if args.output.exists():
             raise FileExistsError(args.output)
@@ -134,4 +136,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    io.logged(next((c for c in ('frame', 'render') if c in sys.argv[1:2]), 'video'), main)
